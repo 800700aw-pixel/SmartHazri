@@ -1,0 +1,6 @@
+{
+  "name": "Hazri",
+  "description": "Offline-first school attendance PWA with instant absent SMS alerts, check-in timestamps, monthly reports, class broadcasts, and admin role management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

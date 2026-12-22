@@ -1,0 +1,424 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core identity & validation helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function myEmailSlug() {
+      return request.auth.token.email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function assignmentPath(slug) {
+      return /databases/$(database)/documents/roleAssignments/$(slug);
+    }
+
+    function classDocPath(cid) {
+      return /databases/$(database)/documents/classes/$(cid);
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified() && request.auth.token.email.lower() == '800700aw@gmail.com';
+    }
+
+    function hasRoleDoc() {
+      return isVerified() && exists(assignmentPath(myEmailSlug()));
+    }
+
+    function myRoleData() {
+      return get(assignmentPath(myEmailSlug())).data;
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (hasRoleDoc() && myRoleData().active == true && myRoleData().role == 'admin');
+    }
+
+    function isActiveTeacher() {
+      return hasRoleDoc() && myRoleData().active == true && myRoleData().role == 'teacher';
+    }
+
+    function isActiveStaff() {
+      return isAdmin() || isActiveTeacher();
+    }
+
+    function canAccessClass(classId) {
+      return isAdmin()
+        || (isActiveTeacher() && classId in myRoleData().assignedClassIds);
+    }
+
+    function isShortString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidClassList(arr) {
+      return arr is list
+        && arr.size() <= 20
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 128 && arr[0].matches('^[a-zA-Z0-9_\\-]+$')));
+    }
+
+    // Entity validation blueprints (no existing()/diff() inside helpers)
+    function isValidRoleAssignment(data) {
+      return data.keys().hasAll(['email', 'emailSlug', 'displayName', 'phone', 'role', 'assignedClassIds', 'active', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'emailSlug', 'displayName', 'phone', 'role', 'assignedClassIds', 'active', 'createdBy', 'createdAt', 'updatedAt'])
+        && isShortString(data.email, 5, 160)
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && isShortString(data.emailSlug, 3, 128)
+        && data.emailSlug.matches('^[a-z0-9_]+$')
+        && isShortString(data.displayName, 2, 100)
+        && isShortString(data.phone, 0, 20)
+        && data.phone.matches('^[0-9+\\-\\s]*$')
+        && data.role in ['admin', 'teacher']
+        && isValidClassList(data.assignedClassIds)
+        && data.active is bool
+        && isShortString(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'emailSlug', 'displayName', 'photoURL', 'role', 'active', 'lastLoginAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'emailSlug', 'displayName', 'photoURL', 'role', 'active', 'lastLoginAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isShortString(data.email, 5, 160)
+        && isShortString(data.emailSlug, 3, 128)
+        && data.emailSlug.matches('^[a-z0-9_]+$')
+        && isShortString(data.displayName, 1, 100)
+        && isShortString(data.photoURL, 0, 500)
+        && data.role in ['admin', 'teacher', 'pending']
+        && data.active is bool
+        && data.lastLoginAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolSettings(data) {
+      return data.keys().hasAll(['schoolName', 'academicYear', 'cutoffTime', 'absentSmsTemplate', 'autoQueueAbsentSms', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['schoolName', 'academicYear', 'cutoffTime', 'absentSmsTemplate', 'autoQueueAbsentSms', 'updatedBy', 'updatedAt'])
+        && isShortString(data.schoolName, 2, 120)
+        && isShortString(data.academicYear, 2, 20)
+        && isShortString(data.cutoffTime, 5, 10)
+        && data.cutoffTime.matches('^[0-2][0-9]:[0-5][0-9]$')
+        && isShortString(data.absentSmsTemplate, 10, 420)
+        && data.autoQueueAbsentSms is bool
+        && isShortString(data.updatedBy, 1, 128)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolClass(data) {
+      return data.keys().hasAll(['id', 'name', 'section', 'academicYear', 'room', 'teacherEmailSlug', 'teacherName', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'section', 'academicYear', 'room', 'teacherEmailSlug', 'teacherName', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isShortString(data.name, 1, 60)
+        && isShortString(data.section, 1, 20)
+        && isShortString(data.academicYear, 2, 20)
+        && isShortString(data.room, 0, 30)
+        && isShortString(data.teacherEmailSlug, 0, 128)
+        && data.teacherEmailSlug.matches('^[a-z0-9_]*$')
+        && isShortString(data.teacherName, 0, 100)
+        && isShortString(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll(['classId', 'rollNumber', 'name', 'parentName', 'parentPhone', 'active', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['classId', 'rollNumber', 'name', 'parentName', 'parentPhone', 'active', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.classId)
+        && isShortString(data.rollNumber, 1, 20)
+        && isShortString(data.name, 2, 100)
+        && isShortString(data.parentName, 2, 100)
+        && isShortString(data.parentPhone, 10, 20)
+        && data.parentPhone.matches('^[0-9+\\-\\s]{10,20}$')
+        && data.active is bool
+        && isShortString(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttendance(data) {
+      return data.keys().hasAll(['classId', 'studentId', 'studentName', 'rollNumber', 'parentPhone', 'date', 'monthKey', 'status', 'markedTime', 'markedAtIso', 'note', 'smsStatus', 'markedByUid', 'markedByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['classId', 'studentId', 'studentName', 'rollNumber', 'parentPhone', 'date', 'monthKey', 'status', 'markedTime', 'markedAtIso', 'note', 'smsStatus', 'markedByUid', 'markedByName', 'createdAt', 'updatedAt'])
+        && isValidId(data.classId)
+        && isValidId(data.studentId)
+        && isShortString(data.studentName, 1, 100)
+        && isShortString(data.rollNumber, 1, 20)
+        && isShortString(data.parentPhone, 10, 20)
+        && isShortString(data.date, 10, 10)
+        && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && isShortString(data.monthKey, 7, 7)
+        && data.monthKey.matches('^\\d{4}-\\d{2}$')
+        && data.status in ['present', 'absent', 'late']
+        && isShortString(data.markedTime, 4, 16)
+        && isShortString(data.markedAtIso, 4, 40)
+        && isShortString(data.note, 0, 200)
+        && data.smsStatus in ['not_needed', 'pending', 'sent', 'gateway_not_configured', 'failed']
+        && isShortString(data.markedByUid, 1, 128)
+        && isShortString(data.markedByName, 1, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSmsLog(data) {
+      return data.keys().hasAll(['type', 'classId', 'studentId', 'studentName', 'recipientName', 'recipientPhone', 'message', 'status', 'provider', 'errorMessage', 'sentByUid', 'sentByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['type', 'classId', 'studentId', 'studentName', 'recipientName', 'recipientPhone', 'message', 'status', 'provider', 'errorMessage', 'sentByUid', 'sentByName', 'createdAt', 'updatedAt'])
+        && data.type in ['absent_alert', 'broadcast']
+        && isValidId(data.classId)
+        && isShortString(data.studentId, 0, 128)
+        && isShortString(data.studentName, 0, 100)
+        && isShortString(data.recipientName, 1, 100)
+        && isShortString(data.recipientPhone, 10, 20)
+        && isShortString(data.message, 1, 480)
+        && data.status in ['pending', 'sent', 'gateway_not_configured', 'failed']
+        && isShortString(data.provider, 0, 40)
+        && isShortString(data.errorMessage, 0, 240)
+        && isShortString(data.sentByUid, 1, 128)
+        && isShortString(data.sentByName, 1, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotice(data) {
+      return data.keys().hasAll(['classId', 'className', 'title', 'message', 'recipientCount', 'sentCount', 'queuedCount', 'sentByUid', 'sentByName', 'createdAt'])
+        && data.keys().hasOnly(['classId', 'className', 'title', 'message', 'recipientCount', 'sentCount', 'queuedCount', 'sentByUid', 'sentByName', 'createdAt'])
+        && isValidId(data.classId)
+        && isShortString(data.className, 1, 80)
+        && isShortString(data.title, 2, 120)
+        && isShortString(data.message, 4, 480)
+        && data.recipientCount is number && data.recipientCount >= 0 && data.recipientCount <= 500
+        && data.sentCount is number && data.sentCount >= 0 && data.sentCount <= 500
+        && data.queuedCount is number && data.queuedCount >= 0 && data.queuedCount <= 500
+        && isShortString(data.sentByUid, 1, 128)
+        && isShortString(data.sentByName, 1, 100)
+        && data.createdAt is timestamp;
+    }
+
+    function matchesAllowedRoleForSelf(data) {
+      return (isBootstrapAdmin() && data.role == 'admin' && data.active == true)
+        || (hasRoleDoc() && data.role == myRoleData().role && data.active == myRoleData().active)
+        || (!hasRoleDoc() && !isBootstrapAdmin() && data.role == 'pending' && data.active == false);
+    }
+
+    // 1. roleAssignments (PII-isolated, Admin manages all; user reads own slug)
+    match /roleAssignments/{emailSlug} {
+      allow get: if isVerified() && isValidId(emailSlug) && (emailSlug == myEmailSlug() || isAdmin());
+      allow list: if isVerified() && isAdmin();
+      allow create: if isVerified()
+        && isValidId(emailSlug)
+        && isValidRoleAssignment(incoming())
+        && incoming().emailSlug == emailSlug
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(emailSlug)
+        && isValidRoleAssignment(incoming())
+        && incoming().emailSlug == existing().emailSlug
+        && incoming().email == existing().email
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'role', 'assignedClassIds', 'active', 'updatedAt'])
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(emailSlug) && isAdmin();
+    }
+
+    // 2. users (PII-isolated, no self-escalation)
+    match /users/{uid} {
+      allow get: if isVerified() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isVerified() && isAdmin();
+      allow create: if isVerified()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidUserProfile(incoming())
+        && incoming().uid == uid
+        && incoming().emailSlug == myEmailSlug()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().lastLoginAt == request.time
+        && matchesAllowedRoleForSelf(incoming());
+      allow update: if isVerified()
+        && isValidId(uid)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'role', 'active', 'lastLoginAt', 'updatedAt'])
+        && (
+          isAdmin()
+          || (request.auth.uid == uid
+            && incoming().email == existing().email
+            && incoming().emailSlug == existing().emailSlug
+            && incoming().lastLoginAt == request.time
+            && matchesAllowedRoleForSelf(incoming()))
+        );
+      allow delete: if isVerified() && isValidId(uid) && isAdmin();
+    }
+
+    // 3. schoolSettings (single main doc)
+    match /schoolSettings/{settingId} {
+      allow get: if isVerified() && isValidId(settingId) && isActiveStaff();
+      allow list: if isVerified() && isAdmin();
+      allow create: if isVerified()
+        && isValidId(settingId)
+        && isValidSchoolSettings(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(settingId)
+        && isValidSchoolSettings(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['schoolName', 'academicYear', 'cutoffTime', 'absentSmsTemplate', 'autoQueueAbsentSms', 'updatedBy', 'updatedAt'])
+        && isAdmin();
+      allow delete: if false;
+    }
+
+    // 4. classes
+    match /classes/{classId} {
+      allow get: if isVerified() && isValidId(classId) && canAccessClass(classId);
+      allow list: if isVerified() && (isAdmin() || (isActiveTeacher() && resource.data.id in myRoleData().assignedClassIds));
+      allow create: if isVerified()
+        && isValidId(classId)
+        && isValidSchoolClass(incoming())
+        && incoming().id == classId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified()
+        && isValidId(classId)
+        && isValidSchoolClass(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'section', 'academicYear', 'room', 'teacherEmailSlug', 'teacherName', 'updatedAt'])
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(classId) && isAdmin();
+    }
+
+    // 5. students
+    match /students/{studentId} {
+      allow get: if isVerified() && isValidId(studentId) && canAccessClass(existing().classId);
+      allow list: if isVerified() && (isAdmin() || (isActiveTeacher() && resource.data.classId in myRoleData().assignedClassIds));
+      allow create: if isVerified()
+        && isValidId(studentId)
+        && isValidStudent(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && canAccessClass(incoming().classId)
+        && exists(classDocPath(incoming().classId));
+      allow update: if isVerified()
+        && isValidId(studentId)
+        && isValidStudent(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['classId', 'rollNumber', 'name', 'parentName', 'parentPhone', 'active', 'updatedAt'])
+        && canAccessClass(existing().classId)
+        && canAccessClass(incoming().classId)
+        && exists(classDocPath(incoming().classId));
+      allow delete: if isVerified() && isValidId(studentId) && isAdmin();
+    }
+
+    // 6. attendance (keyed by classId_date_studentId)
+    match /attendance/{recordId} {
+      allow get: if isVerified() && isValidId(recordId) && canAccessClass(existing().classId);
+      allow list: if isVerified() && (isAdmin() || (isActiveTeacher() && resource.data.classId in myRoleData().assignedClassIds));
+      allow create: if isVerified()
+        && isValidId(recordId)
+        && isValidAttendance(incoming())
+        && incoming().markedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && canAccessClass(incoming().classId)
+        && exists(classDocPath(incoming().classId));
+      allow update: if isVerified()
+        && isValidId(recordId)
+        && isValidAttendance(incoming())
+        && incoming().classId == existing().classId
+        && incoming().studentId == existing().studentId
+        && incoming().date == existing().date
+        && incoming().monthKey == existing().monthKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['studentName', 'rollNumber', 'parentPhone', 'status', 'markedTime', 'markedAtIso', 'note', 'smsStatus', 'markedByUid', 'markedByName', 'updatedAt']))
+          || (canAccessClass(existing().classId)
+            && incoming().markedByUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'markedTime', 'markedAtIso', 'note', 'smsStatus', 'markedByUid', 'markedByName', 'updatedAt']))
+        );
+      allow delete: if isVerified() && isValidId(recordId) && isAdmin();
+    }
+
+    // 7. smsLogs (absent alerts & class broadcasts)
+    match /smsLogs/{logId} {
+      allow get: if isVerified() && isValidId(logId) && canAccessClass(existing().classId);
+      allow list: if isVerified() && (isAdmin() || (isActiveTeacher() && resource.data.classId in myRoleData().assignedClassIds));
+      allow create: if isVerified()
+        && isValidId(logId)
+        && isValidSmsLog(incoming())
+        && incoming().sentByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && canAccessClass(incoming().classId)
+        && exists(classDocPath(incoming().classId));
+      allow update: if isVerified()
+        && isValidId(logId)
+        && isValidSmsLog(incoming())
+        && incoming().classId == existing().classId
+        && incoming().type == existing().type
+        && incoming().sentByUid == existing().sentByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'provider', 'errorMessage', 'updatedAt'])
+        && canAccessClass(existing().classId);
+      allow delete: if isVerified() && isValidId(logId) && isAdmin();
+    }
+
+    // 8. notices (broadcast announcements history)
+    match /notices/{noticeId} {
+      allow get: if isVerified() && isValidId(noticeId) && canAccessClass(existing().classId);
+      allow list: if isVerified() && (isAdmin() || (isActiveTeacher() && resource.data.classId in myRoleData().assignedClassIds));
+      allow create: if isVerified()
+        && isValidId(noticeId)
+        && isValidNotice(incoming())
+        && incoming().sentByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && canAccessClass(incoming().classId)
+        && exists(classDocPath(incoming().classId));
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(noticeId) && isAdmin();
+    }
+  }
+}

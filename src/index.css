@@ -1,0 +1,163 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Outfit", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: #0f172a;
+    background-color: #f3f6fc;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+}
+
+/* Vibrant luminous sunlit glass mesh backdrop */
+.hazri-canvas {
+  position: relative;
+  min-height: 100vh;
+  background-color: #f3f6fc;
+  background-image:
+    radial-gradient(at 8% 10%, rgba(99, 102, 241, 0.22) 0px, transparent 48%),
+    radial-gradient(at 88% 14%, rgba(16, 185, 129, 0.22) 0px, transparent 45%),
+    radial-gradient(at 78% 82%, rgba(56, 189, 248, 0.22) 0px, transparent 50%),
+    radial-gradient(at 14% 86%, rgba(251, 146, 60, 0.16) 0px, transparent 46%);
+  background-attachment: fixed;
+}
+
+.hazri-orb {
+  position: fixed;
+  border-radius: 9999px;
+  pointer-events: none;
+  filter: blur(68px);
+  z-index: 0;
+  will-change: transform;
+}
+
+.hazri-orb-a {
+  width: 34rem;
+  height: 34rem;
+  top: -8rem;
+  left: -8rem;
+  background: rgba(99, 102, 241, 0.22);
+  animation: hazriFloatA 22s ease-in-out infinite alternate;
+}
+
+.hazri-orb-b {
+  width: 30rem;
+  height: 30rem;
+  top: 22%;
+  right: -9rem;
+  background: rgba(16, 185, 129, 0.2);
+  animation: hazriFloatB 26s ease-in-out infinite alternate;
+}
+
+.hazri-orb-c {
+  width: 28rem;
+  height: 28rem;
+  bottom: -8rem;
+  left: 28%;
+  background: rgba(56, 189, 248, 0.2);
+  animation: hazriFloatC 24s ease-in-out infinite alternate;
+}
+
+@keyframes hazriFloatA {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(40px, 30px, 0) scale(1.08); }
+}
+
+@keyframes hazriFloatB {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(-36px, 42px, 0) scale(1.06); }
+}
+
+@keyframes hazriFloatC {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(32px, -28px, 0) scale(1.05); }
+}
+
+/* Tactile frosted glass surfaces (single elevation level) */
+.glass-panel {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 10px 32px rgba(15, 23, 42, 0.06);
+}
+
+.glass-panel-strong {
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 12px 36px rgba(15, 23, 42, 0.08);
+}
+
+.glass-nav {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04);
+}
+
+.glass-bottom-nav {
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border-top: 1px solid rgba(226, 232, 240, 0.85);
+  box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.06);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 0.35rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hazri-orb {
+    animation: none !important;
+  }
+}
+
+@media print {
+  .no-print,
+  .hazri-orb,
+  header,
+  nav {
+    display: none !important;
+  }
+  .hazri-canvas {
+    background: #ffffff !important;
+  }
+  .glass-panel,
+  .glass-panel-strong {
+    background: #ffffff !important;
+    box-shadow: none !important;
+    border: 1px solid #e2e8f0 !important;
+    backdrop-filter: none !important;
+  }
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+  }
+}
